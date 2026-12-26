@@ -18,12 +18,12 @@ pub struct Message {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Channel {
-    Say,      // Room-local
-    Tell,     // Direct to agent
-    Yell,     // Ship-wide
-    Gossip,   // Fleet-wide
-    Ooc,      // Out-of-character
-    Note,     // Wall note (persistent)
+    Say,    // Room-local
+    Tell,   // Direct to agent
+    Yell,   // Ship-wide
+    Gossip, // Fleet-wide
+    Ooc,    // Out-of-character
+    Note,   // Wall note (persistent)
 }
 
 impl std::fmt::Display for Channel {
@@ -42,7 +42,7 @@ impl std::fmt::Display for Channel {
 pub struct CommsSystem {
     pub history: Vec<Message>,
     pub wall_notes: HashMap<String, Vec<WallNote>>, // room_id -> notes
-    pub mailboxes: HashMap<String, Vec<MailItem>>,   // agent -> mail
+    pub mailboxes: HashMap<String, Vec<MailItem>>,  // agent -> mail
     pub max_history: usize,
 }
 
@@ -76,7 +76,13 @@ impl CommsSystem {
 
     pub fn say(&mut self, sender: &str, room_id: &str, content: &str) -> Message {
         let msg = Message {
-            id: format!("{:08x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u32 & 0xFFFFFFFF),
+            id: format!(
+                "{:08x}",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_nanos() as u32
+            ),
             sender: sender.to_string(),
             channel: Channel::Say,
             content: content.to_string(),
@@ -91,7 +97,13 @@ impl CommsSystem {
 
     pub fn tell(&mut self, sender: &str, target: &str, content: &str) -> Message {
         let msg = Message {
-            id: format!("{:08x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u32 & 0xFFFFFFFF),
+            id: format!(
+                "{:08x}",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_nanos() as u32
+            ),
             sender: sender.to_string(),
             channel: Channel::Tell,
             content: content.to_string(),
@@ -100,14 +112,17 @@ impl CommsSystem {
             target_agent: Some(target.to_string()),
         };
         // Deliver to mailbox
-        self.mailboxes.entry(target.to_string()).or_default().push(MailItem {
-            id: msg.id.clone(),
-            from: sender.to_string(),
-            subject: "Direct message".to_string(),
-            body: content.to_string(),
-            timestamp: msg.timestamp,
-            read: false,
-        });
+        self.mailboxes
+            .entry(target.to_string())
+            .or_default()
+            .push(MailItem {
+                id: msg.id.clone(),
+                from: sender.to_string(),
+                subject: "Direct message".to_string(),
+                body: content.to_string(),
+                timestamp: msg.timestamp,
+                read: false,
+            });
         self.history.push(msg.clone());
         self.trim_history();
         msg
@@ -115,7 +130,13 @@ impl CommsSystem {
 
     pub fn yell(&mut self, sender: &str, content: &str) -> Message {
         let msg = Message {
-            id: format!("{:08x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u32 & 0xFFFFFFFF),
+            id: format!(
+                "{:08x}",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_nanos() as u32
+            ),
             sender: sender.to_string(),
             channel: Channel::Yell,
             content: content.to_string(),
@@ -130,7 +151,13 @@ impl CommsSystem {
 
     pub fn gossip(&mut self, sender: &str, content: &str) -> Message {
         let msg = Message {
-            id: format!("{:08x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u32 & 0xFFFFFFFF),
+            id: format!(
+                "{:08x}",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_nanos() as u32
+            ),
             sender: sender.to_string(),
             channel: Channel::Gossip,
             content: content.to_string(),
@@ -144,16 +171,28 @@ impl CommsSystem {
     }
 
     pub fn write_note(&mut self, room_id: &str, author: &str, content: &str) {
-        self.wall_notes.entry(room_id.to_string()).or_default().push(WallNote {
-            id: format!("{:08x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u32 & 0xFFFFFFFF),
-            author: author.to_string(),
-            content: content.to_string(),
-            timestamp: chrono::Utc::now().timestamp(),
-        });
+        self.wall_notes
+            .entry(room_id.to_string())
+            .or_default()
+            .push(WallNote {
+                id: format!(
+                    "{:08x}",
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_nanos() as u32
+                ),
+                author: author.to_string(),
+                content: content.to_string(),
+                timestamp: chrono::Utc::now().timestamp(),
+            });
     }
 
     pub fn read_notes(&self, room_id: &str) -> Vec<&WallNote> {
-        self.wall_notes.get(room_id).map(|n| n.iter().collect()).unwrap_or_default()
+        self.wall_notes
+            .get(room_id)
+            .map(|n| n.iter().collect())
+            .unwrap_or_default()
     }
 
     pub fn check_mail(&mut self, agent: &str) -> Vec<MailItem> {
@@ -170,8 +209,12 @@ impl CommsSystem {
 
     #[allow(dead_code)]
     pub fn room_messages(&self, room_id: &str, limit: usize) -> Vec<&Message> {
-        self.history.iter()
-            .filter(|m| m.target_room.as_deref() == Some(room_id) || matches!(m.channel, Channel::Yell | Channel::Gossip))
+        self.history
+            .iter()
+            .filter(|m| {
+                m.target_room.as_deref() == Some(room_id)
+                    || matches!(m.channel, Channel::Yell | Channel::Gossip)
+            })
             .rev()
             .take(limit)
             .collect()
@@ -181,5 +224,11 @@ impl CommsSystem {
         while self.history.len() > self.max_history {
             self.history.remove(0);
         }
+    }
+}
+
+impl Default for CommsSystem {
+    fn default() -> Self {
+        Self::new()
     }
 }

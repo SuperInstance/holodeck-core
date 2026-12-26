@@ -14,8 +14,8 @@
 //! - `npc` — NPC config stub (full version in holodeck-bridge)
 
 pub mod agent;
-pub mod comms;
 pub mod combat;
+pub mod comms;
 pub mod gauge;
 pub mod manual;
 pub mod npc;
@@ -23,8 +23,8 @@ pub mod permission;
 pub mod room;
 
 pub use agent::Agent;
-pub use comms::CommsSystem;
 pub use combat::CombatEngine;
+pub use comms::CommsSystem;
 pub use gauge::Gauge;
 pub use manual::ManualLibrary;
 pub use npc::NpcConfig;

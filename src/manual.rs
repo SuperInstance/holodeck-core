@@ -14,7 +14,8 @@ pub struct ManualEntry {
 
 impl ManualEntry {
     pub fn add_feedback(&mut self, agent: &str, rating: u8, comment: &str) {
-        self.feedback.push((agent.to_string(), rating, comment.to_string()));
+        self.feedback
+            .push((agent.to_string(), rating, comment.to_string()));
     }
 }
 
@@ -38,7 +39,8 @@ impl ManualLibrary {
     }
 
     pub fn get_or_create(&mut self, room_id: &str) -> &mut ManualEntry {
-        self.manuals.entry(room_id.to_string())
+        self.manuals
+            .entry(room_id.to_string())
             .or_insert_with(|| ManualEntry {
                 room_id: room_id.to_string(),
                 content: String::new(),

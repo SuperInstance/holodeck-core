@@ -77,7 +77,11 @@ impl CombatEngine {
     pub fn fleet_alert_level(&self) -> AlertLevel {
         if self.active_alerts.values().any(|l| *l == AlertLevel::Red) {
             AlertLevel::Red
-        } else if self.active_alerts.values().any(|l| *l == AlertLevel::Yellow) {
+        } else if self
+            .active_alerts
+            .values()
+            .any(|l| *l == AlertLevel::Yellow)
+        {
             AlertLevel::Yellow
         } else {
             AlertLevel::Green
