@@ -127,3 +127,27 @@ fn ratings_outside_one_to_five_are_refused() {
     assert!(!s.run("feedback 0 bad").contains("recorded"));
     assert!(!s.run("feedback 9 good").contains("recorded"));
 }
+
+#[test]
+fn a_mailbox_that_was_read_takes_mail_again() {
+    use holodeck_core::{Agent, CombatEngine, CommsSystem, ManualLibrary};
+    let mut rooms = holodeck_core::room::RoomGraph::new();
+    rooms.build_default_ship();
+    let mut comms = CommsSystem::new();
+    let mut combat = CombatEngine::new();
+    let mut manuals = ManualLibrary::new();
+    let mut a = Agent::new("a", "harbor");
+    let mut b = Agent::new("b", "harbor");
+    let mut run = |agent: &mut Agent, text: &str| {
+        agent
+            .handle_command(text, &mut rooms, &mut comms, &mut combat, &mut manuals, &[])
+            .0
+    };
+    for _ in 0..1000 {
+        run(&mut a, "tell b hi");
+    }
+    assert!(run(&mut a, "tell b more").contains("full"));
+    run(&mut b, "mail");
+    assert!(run(&mut a, "tell b again").starts_with("You tell"));
+    assert!(run(&mut b, "mail").contains("again"));
+}

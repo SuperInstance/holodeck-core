@@ -7,4 +7,4 @@
 - `tick` now raises gauge alerts and fires scripts.
 - An exit to a missing room keeps the agent where it is; `min_permission` is enforced; gauge, sim, real and script need Crew.
 - The map is built from the rooms. Commands are trimmed; ratings must be 1 to 5.
-- Scripts, notes, mail and feedback have limits.
+- Scripts, notes, mail and feedback have limits; mail already read makes room in a full mailbox.

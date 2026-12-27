@@ -213,6 +213,12 @@ impl Agent {
         }
         let target = parts[0];
         let message = parts[1];
+        // Mail already read makes room when a box is full.
+        if let Some(held) = comms.mailboxes.get_mut(target) {
+            if held.len() >= 1000 {
+                held.retain(|m| !m.read);
+            }
+        }
         let held = comms.mailboxes.get(target).map_or(0, Vec::len);
         if held >= 1000 || (held == 0 && comms.mailboxes.len() >= 10_000) {
             return "That mailbox is full.".to_string();
