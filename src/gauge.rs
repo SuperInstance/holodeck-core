@@ -29,19 +29,38 @@ impl Gauge {
         }
     }
 
-    pub fn update(&mut self, value: f64) {
+    /// Returns false, changing nothing, for NaN or an infinity.
+    pub fn update(&mut self, value: f64) -> bool {
+        if !value.is_finite() {
+            return false;
+        }
         self.history.push_back(self.value);
-        if self.history.len() > HISTORY_LEN {
+        while self.history.len() > HISTORY_LEN {
             self.history.pop_front();
         }
         self.value = value;
+        true
     }
 
+    /// When `red_threshold` is below `yellow_threshold`, low values are the
+    /// bad ones. Otherwise the size of the value counts. A gauge that has had
+    /// no reading is `Unknown`.
     pub fn status(&self) -> GaugeStatus {
-        let abs = self.value.abs();
-        if abs >= self.red_threshold {
+        let unread = self.history.is_empty() && self.value == 0.0;
+        if unread || !self.value.is_finite() {
+            return GaugeStatus::Unknown;
+        }
+        let low_is_bad = self.red_threshold < self.yellow_threshold;
+        let beyond = |limit: f64| {
+            if low_is_bad {
+                self.value <= limit
+            } else {
+                self.value.abs() >= limit
+            }
+        };
+        if beyond(self.red_threshold) {
             GaugeStatus::Red
-        } else if abs >= self.yellow_threshold {
+        } else if beyond(self.yellow_threshold) {
             GaugeStatus::Yellow
         } else {
             GaugeStatus::Green
@@ -76,11 +95,12 @@ impl Gauge {
 
     pub fn display(&self) -> String {
         let status_char = match self.status() {
+            GaugeStatus::Unknown => '?',
             GaugeStatus::Green => '.',
             GaugeStatus::Yellow => '~',
             GaugeStatus::Red => '!',
         };
-        let jitter_indicator = if self.jitter() > self.value * 0.1 {
+        let jitter_indicator = if self.jitter() > self.value.abs() * 0.1 {
             "⚡"
         } else {
             " "
@@ -101,6 +121,7 @@ impl Gauge {
             status_char,
             jitter_indicator,
             match self.status() {
+                GaugeStatus::Unknown => " no reading",
                 GaugeStatus::Green => "",
                 GaugeStatus::Yellow => " WARNING",
                 GaugeStatus::Red => " CRITICAL",
@@ -111,6 +132,7 @@ impl Gauge {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GaugeStatus {
+    Unknown,
     Green,
     Yellow,
     Red,

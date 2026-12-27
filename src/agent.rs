@@ -109,7 +109,7 @@ impl Agent {
         manuals: &mut ManualLibrary,
         npcs: &[crate::npc::NpcConfig],
     ) -> (String, bool) {
-        let parts: Vec<&str> = input.splitn(2, ' ').collect();
+        let parts: Vec<&str> = input.trim().splitn(2, ' ').collect();
         let cmd = parts[0].to_lowercase();
         let args = parts.get(1).unwrap_or(&"");
 
@@ -177,6 +177,13 @@ impl Agent {
             .and_then(|r| r.exits.get(direction).cloned());
         match target {
             Some(target_id) => {
+                match rooms.get_room(&target_id) {
+                    None => return (format!("Exit '{direction}' leads nowhere."), false),
+                    Some(room) if self.permission < room.min_permission => {
+                        return ("Insufficient permission to enter.".to_string(), false);
+                    }
+                    Some(_) => {}
+                }
                 if let Some(room) = rooms.get_room_mut(&self.room_id) {
                     room.agent_leave(&self.name);
                 }
@@ -186,7 +193,7 @@ impl Agent {
                     let look = room.look();
                     (format!("{}\n\n{}", boot_msg, look), false)
                 } else {
-                    ("Room exists but couldn't be entered.".to_string(), false)
+                    ("Room couldn't be entered.".to_string(), false)
                 }
             }
             None => (format!("No exit '{}' from here.", direction), false),
@@ -206,6 +213,10 @@ impl Agent {
         }
         let target = parts[0];
         let message = parts[1];
+        let held = comms.mailboxes.get(target).map_or(0, Vec::len);
+        if held >= 1000 || (held == 0 && comms.mailboxes.len() >= 10_000) {
+            return "That mailbox is full.".to_string();
+        }
         comms.tell(&self.name, target, message);
         format!("You tell {}: {}", target, message)
     }
@@ -245,7 +256,14 @@ impl Agent {
         let alert = combat.fleet_alert_level();
         format!(
             "Ship Status:\n  Rooms: {} ({} booted)\n  Fleet Alert: {}\n  Tick: {}\n  Scripts: {}\n  You: {} @ {} ({})",
-            room_count, booted, alert, combat.tick_count, combat.scripts.len(),
+            room_count,
+            booted,
+            if combat.tick_count == 0 && combat.active_alerts.is_empty() {
+                "not known (no tick yet)".to_string()
+            } else {
+                alert.to_string()
+            },
+            combat.tick_count, combat.scripts.len(),
             self.name, self.room_id, self.permission.name()
         )
     }
@@ -258,7 +276,9 @@ impl Agent {
             );
         }
         let mut results = Vec::new();
-        for (room_id, room) in &rooms.rooms {
+        let mut ordered: Vec<_> = rooms.rooms.iter().collect();
+        ordered.sort_by(|a, b| a.0.cmp(b.0));
+        for (room_id, room) in ordered {
             if room.booted {
                 let tick = combat.tick(room_id, &room.gauges);
                 results.push(format!(
@@ -267,6 +287,7 @@ impl Agent {
                     tick.alerts.len(),
                     tick.scripts_fired.len()
                 ));
+                results.extend(tick.alerts.iter().map(|alert| format!("    {alert}")));
             }
         }
         (
@@ -316,6 +337,9 @@ impl Agent {
         if content.is_empty() {
             return "Usage: note <content>".to_string();
         }
+        if comms.read_notes(&self.room_id).len() >= 1000 {
+            return "This wall is full.".to_string();
+        }
         comms.write_note(&self.room_id, &self.name, content);
         format!("Note written on {} wall.", self.room_id)
     }
@@ -348,6 +372,9 @@ impl Agent {
     }
 
     fn cmd_update_gauge(&self, args: &str, rooms: &mut RoomGraph) -> (String, bool) {
+        if !self.permission.can_read_gauges() {
+            return ("Insufficient permission.".to_string(), false);
+        }
         let parts: Vec<&str> = args.split_whitespace().collect();
         if parts.len() < 2 {
             return ("Usage: gauge <name> <value>".to_string(), false);
@@ -359,7 +386,9 @@ impl Agent {
         };
         if let Some(room) = rooms.get_room_mut(&self.room_id) {
             if let Some(gauge) = room.gauges.get_mut(name) {
-                gauge.update(value);
+                if !gauge.update(value) {
+                    return ("Invalid value.".to_string(), false);
+                }
                 return (
                     format!("{} updated to {:.2}{}", name, gauge.value, gauge.unit),
                     false,
@@ -370,6 +399,9 @@ impl Agent {
     }
 
     fn cmd_sim_mode(&self, rooms: &mut RoomGraph) -> String {
+        if !self.permission.can_read_gauges() {
+            return "Insufficient permission.".to_string();
+        }
         if let Some(room) = rooms.get_room_mut(&self.room_id) {
             room.data_source = crate::room::DataSource::Sim;
         }
@@ -377,6 +409,9 @@ impl Agent {
     }
 
     fn cmd_real_mode(&self, rooms: &mut RoomGraph) -> String {
+        if !self.permission.can_read_gauges() {
+            return "Insufficient permission.".to_string();
+        }
         if let Some(room) = rooms.get_room_mut(&self.room_id) {
             room.data_source = crate::room::DataSource::Real;
         }
@@ -393,17 +428,26 @@ impl Agent {
             return "Usage: feedback <1-5> <comment>".to_string();
         }
         let rating: u8 = match parts[0].parse::<u8>() {
-            Ok(v) => v.min(5),
+            Ok(v @ 1..=5) => v,
+            Ok(_) => return "Rating must be 1-5.".to_string(),
             Err(_) => return "Rating must be 1-5.".to_string(),
         };
         let comment = parts[1];
-        manuals
-            .get_or_create(&self.room_id)
-            .add_feedback(&self.name, rating, comment);
+        let manual = manuals.get_or_create(&self.room_id);
+        if manual.feedback.len() >= 1000 {
+            return "This manual has all the feedback it can hold.".to_string();
+        }
+        manual.add_feedback(&self.name, rating, comment);
         format!("Feedback recorded: {}/5", rating)
     }
 
     fn cmd_add_script(&self, args: &str, combat: &mut CombatEngine) -> String {
+        if !self.permission.can_run_combat() {
+            return "Insufficient permission.".to_string();
+        }
+        if combat.scripts.len() >= 1000 {
+            return "Script limit reached.".to_string();
+        }
         use crate::combat::{CombatScript, ScriptAction, ScriptCondition};
         let script = CombatScript {
             name: format!("script_{}", combat.scripts.len()),
@@ -445,60 +489,27 @@ impl Agent {
         lines.join("\n")
     }
 
-    fn cmd_map(&self, _rooms: &RoomGraph) -> String {
-        let mut lines = vec!["\x1b[1mShip Map\x1b[0m".to_string()];
-        lines.push("".to_string());
-
-        // Simple room graph from current room
-        let current = &self.room_id;
-        let names = [
-            (
-                "bridge",
-                "Bridge",
-                vec![
-                    "harbor",
-                    "holodeck",
-                    "ready-room",
-                    "navigation",
-                    "guardian",
-                    "ten-forward",
-                    "workshop",
-                ],
-            ),
-            ("harbor", "Harbor", vec!["bridge"]),
-            ("holodeck", "Holodeck", vec!["bridge"]),
-            ("ready-room", "Ready Room", vec!["bridge"]),
-            ("navigation", "Navigation", vec!["bridge"]),
-            ("guardian", "Guardian", vec!["bridge"]),
-            ("ten-forward", "Ten Forward", vec!["bridge"]),
-            ("workshop", "Workshop", vec!["bridge"]),
-        ];
-
-        for (id, name, exits) in &names {
-            let marker = if *id == current {
+    fn cmd_map(&self, rooms: &RoomGraph) -> String {
+        let mut lines = vec!["\x1b[1mShip Map\x1b[0m".to_string(), String::new()];
+        let mut ids = rooms.list_rooms();
+        ids.sort_unstable();
+        for id in ids {
+            let Some(room) = rooms.get_room(id) else {
+                continue;
+            };
+            let marker = if id == self.room_id {
                 "\x1b[32m●\x1b[0m"
             } else {
                 "○"
             };
-            let exit_str = exits
-                .iter()
-                .map(|e| {
-                    let exit_name = names
-                        .iter()
-                        .find(|(eid, _, _)| eid == e)
-                        .map(|(_, n, _)| *n)
-                        .unwrap_or(e);
-                    if e == current {
-                        format!("\x1b[33m{}\x1b[0m", exit_name)
-                    } else {
-                        exit_name.to_string()
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(" → ");
-            lines.push(format!("  {} {} [{}]", marker, name, exit_str));
+            let mut exits: Vec<&str> = room
+                .exits
+                .values()
+                .map(|to| rooms.get_room(to).map_or(to.as_str(), |r| r.name.as_str()))
+                .collect();
+            exits.sort_unstable();
+            lines.push(format!("  {} {} [{}]", marker, room.name, exits.join(", ")));
         }
-
         lines.join("\n")
     }
 
