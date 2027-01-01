@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-use crate::gauge::Gauge;
+use crate::gauge::{Gauge, GaugeStatus};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CombatScript {
@@ -66,11 +66,67 @@ impl CombatEngine {
         Self::default()
     }
 
-    pub fn tick(&mut self, _room_id: &str, _gauges: &HashMap<String, Gauge>) -> TickResult {
-        self.tick_count += 1;
+    /// Raises an alert for each gauge in the room that is yellow or red, and
+    /// fires each script whose conditions all hold there. The room's alert
+    /// level is replaced by what was found. A script alert counts as yellow.
+    pub fn tick(&mut self, room_id: &str, gauges: &HashMap<String, Gauge>) -> TickResult {
+        self.tick_count = self.tick_count.saturating_add(1);
+        let mut alerts = Vec::new();
+        let mut scripts_fired = Vec::new();
+        let mut level = AlertLevel::Green;
+
+        let mut names: Vec<&String> = gauges.keys().collect();
+        names.sort();
+        for name in names {
+            let found = match gauges[name].status() {
+                GaugeStatus::Red => AlertLevel::Red,
+                GaugeStatus::Yellow => AlertLevel::Yellow,
+                GaugeStatus::Green | GaugeStatus::Unknown => continue,
+            };
+            if found == AlertLevel::Red || level == AlertLevel::Green {
+                level = found;
+            }
+            alerts.push(format!("{room_id}: {name} is {found}"));
+        }
+
+        let mut order: Vec<&CombatScript> = self.scripts.iter().collect();
+        order.sort_by_key(|s| std::cmp::Reverse(s.priority));
+        for script in order {
+            let holds = |c: &ScriptCondition| {
+                gauges.get(&c.gauge_name).is_some_and(|g| {
+                    if g.status() == GaugeStatus::Unknown {
+                        return false;
+                    }
+                    match c.operator.as_str() {
+                        ">" => g.value > c.value,
+                        ">=" => g.value >= c.value,
+                        "<" => g.value < c.value,
+                        "<=" => g.value <= c.value,
+                        "==" => g.value == c.value,
+                        _ => false,
+                    }
+                })
+            };
+            if script.conditions.is_empty() || !script.conditions.iter().all(holds) {
+                continue;
+            }
+            scripts_fired.push(script.name.clone());
+            for action in script.actions.iter().filter(|a| a.action_type == "alert") {
+                alerts.push(format!("{room_id}: {}", action.message));
+                if level == AlertLevel::Green {
+                    level = AlertLevel::Yellow;
+                }
+            }
+        }
+
+        if level == AlertLevel::Green {
+            self.active_alerts.remove(room_id);
+        } else {
+            self.active_alerts.insert(room_id.to_string(), level);
+        }
         TickResult {
-            alerts: Vec::new(),
-            scripts_fired: Vec::new(),
+            alerts,
+            scripts_fired,
         }
     }
 

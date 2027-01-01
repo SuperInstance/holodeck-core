@@ -80,14 +80,17 @@ impl Room {
         out.push_str(&format!("{}\n{}\n", self.name, self.description));
 
         // Gauges
-        for gauge in self.gauges.values() {
+        let mut gauges: Vec<_> = self.gauges.iter().collect();
+        gauges.sort_by(|a, b| a.0.cmp(b.0));
+        for (_, gauge) in gauges {
             out.push_str(&gauge.display());
             out.push('\n');
         }
 
         // Exits
         if !self.exits.is_empty() {
-            let exits: Vec<&str> = self.exits.keys().map(|s| s.as_str()).collect();
+            let mut exits: Vec<&str> = self.exits.keys().map(|s| s.as_str()).collect();
+            exits.sort_unstable();
             out.push_str(&format!("Exits: {}\n", exits.join(", ")));
         }
 
@@ -210,9 +213,9 @@ impl RoomGraph {
 
         // Wire gauges
         if let Some(nav) = self.rooms.get_mut("navigation") {
-            nav.add_gauge(Gauge::new("heading", "°", 360.0, 360.0));
+            nav.add_gauge(Gauge::new("heading", "°", f64::MAX, f64::MAX));
             nav.add_gauge(Gauge::new("rudder", "°", 7.0, 9.0));
-            nav.add_gauge(Gauge::new("commanded", "°", 0.0, 0.0));
+            nav.add_gauge(Gauge::new("commanded", "°", f64::MAX, f64::MAX));
             nav.data_source = DataSource::Real;
         }
         if let Some(eng) = self.rooms.get_mut("engineering") {
@@ -229,7 +232,7 @@ impl RoomGraph {
         }
         if let Some(guard) = self.rooms.get_mut("guardian") {
             guard.add_gauge(Gauge::new("fleet_health", "%", 60.0, 40.0));
-            guard.add_gauge(Gauge::new("active_agents", "", 100.0, 100.0));
+            guard.add_gauge(Gauge::new("active_agents", "", f64::MAX, f64::MAX));
         }
     }
 }

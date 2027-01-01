@@ -9,8 +9,8 @@ Standalone MUD engine for room-based agent simulation. Room graph, agents, gauge
 ## Installation
 
 ```bash
-# From crates.io
-cargo install holodeck-core
+# From crates.io (a library)
+cargo add holodeck-core
 
 # Or from source
 git clone https://github.com/SuperInstance/holodeck-core.git
@@ -42,10 +42,10 @@ println!("{}", response);
 |--------|-------------|
 | `agent` | Agent entity with 25+ command dispatcher |
 | `room` | Room graph with exits, gauges, boot/leave, data sources |
-| `gauge` | Time-series gauge with status tracking (green/yellow/red) |
+| `gauge` | Time-series gauge with status tracking (unknown/green/yellow/red) |
 | `comms` | Scoped communication (say/tell/yell/gossip/notes/mail) |
 | `permission` | Role-based access (Greenhorn → Architect) |
-| `combat` | Stub — full version in `holodeck-combat` |
+| `combat` | Small: gauge alerts and simple scripts on `tick`; full version in `holodeck-combat` |
 | `manual` | Stub — full version in `holodeck-programs` |
 | `npc` | Stub — full version in `holodeck-bridge` |
 
@@ -73,6 +73,10 @@ holodeck-programs   → Simulation programs + AI director
 holodeck-ten-forward → Poker + social layer
 holodeck-bridge     → PLATO bridge + NPC refresh + external APIs
 ```
+
+## Licence
+
+MIT
 
 ---
 🦐 Cocapn fleet — lighthouse keeper architecture
